@@ -1,0 +1,94 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "76903235-4027-538e-bf66-e32b34cbf0f1",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nfunction sign(method, path, body) {\n  const secret = $env.LENDLOOP_INBOUND_SECRET; // Convex N8N_INBOUND_SECRET, never stored in the workflow\n  if (!secret) throw new Error('LENDLOOP_INBOUND_SECRET is not set');\n  const ts = Math.floor(Date.now() / 1000).toString();\n  const sig = crypto.createHmac('sha256', secret).update(`${ts}.${method}.${path}.${body}`).digest('hex');\n  return { ts, signature: `sha256=${sig}` };\n}\n// Reports any failed LendLoop execution to Convex, where admins see it.\nconst e = $input.first().json;\nconst path = '/n8n/automation-error';\nconst body = JSON.stringify({\n  workflow: e.workflow?.name || 'unknown workflow',\n  message: `${e.execution?.lastNodeExecuted || 'node'}: ${e.execution?.error?.message || 'unknown error'}`.slice(0, 480),\n});\nconst { ts, signature } = sign('POST', path, body);\nreturn [{ json: { url: $env.CONVEX_SITE_URL + path, body, ts, signature } }];\n"
+      },
+      "id": "34a44ca0-05f9-59a4-80d0-a30d2fd2697b",
+      "name": "Build error report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}"
+      },
+      "id": "a801f0fa-7eec-5686-ac72-11d745028c7b",
+      "name": "Report to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Build error report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build error report": {
+      "main": [
+        [
+          {
+            "node": "Report to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

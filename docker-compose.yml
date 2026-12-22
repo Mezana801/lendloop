@@ -1,0 +1,27 @@
+# Local automation stack: n8n plus Mailpit, a fake SMTP server that shows sent emails at http://localhost:8025
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest # pin an exact version in production
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file: .env.n8n
+    environment:
+      # Code nodes need the crypto module for HMAC, and read secrets from the environment.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - GENERIC_TIMEZONE=UTC
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025" # web UI
+      - "1025:1025" # SMTP
+
+volumes:
+  n8n_data:
